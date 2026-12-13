@@ -8,23 +8,23 @@
 
 ## 🚀 Key Features
 
-* ✅ **One program:** `musicbot` (`musicbot.exe` on Windows). Everything else is created next to it on the first start.
+* ✅ **One program:** `mercan-music-bot` (`mercan-music-bot.exe` on Windows). Everything else is created next to it on the first start.
 * ✅ **Asks for the token:** If `config.env` is missing, the program explains where to get a token, asks for it and saves it. On Linux and macOS the file is private to your user. A pasted `Bot ` prefix or quotes are removed, and text that is not a token is refused.
 * ✅ **Downloads what is missing:** yt-dlp, FFmpeg and Deno are downloaded into a `tools` folder, only after asking. FFmpeg and Deno that are already installed are used instead. yt-dlp is always the bot's own copy, because system packages are often months old and YouTube breaks old versions. Every download is started once to check that it works.
 * ✅ **Stays current:** YouTube changes often, so the bot's own yt-dlp updates itself on every start and every 24 hours.
-* ✅ **Chat commands:** `m!play`, `m!skip`, `m!pause`, `m!resume`, `m!queue`, `m!volume`, `m!loop`, `m!stop`, `m!leave` and `m!help`. The volume starts at 100%. Search by song name or paste a YouTube or SoundCloud link. One queue per server, up to 100 songs.
+* ✅ **Chat commands:** `m!play`, `m!skip`, `m!pause`, `m!resume`, `m!queue`, `m!volume`, `m!loop`, `m!stop`, `m!leave`, `m!key` and `m!help`. The letter in front of the `!` can be changed for each server with `m!key`. The volume starts at 100%. Search by song name or paste a YouTube or SoundCloud link. One queue per server, up to 100 songs.
 * ✅ **Prints the invite link:** When the bot is online it shows the link to add it to a server, so you do not have to build one by hand.
 * ✅ **Current Discord voice:** Built on [songbird](https://github.com/serenity-rs/songbird), which supports Discord's end-to-end encrypted voice (DAVE).
 * ✅ **Careful by default:** Only YouTube and SoundCloud addresses are accepted. Song titles can never ping `@everyone`. The bot leaves when everyone has left the channel (after 60 seconds) or when nothing has played for 5 minutes. Only people in the bot's voice channel can control it.
 * ✅ **Self-contained:** The Opus audio library is built into the program, so it does not depend on what is installed on the computer.
-* ✅ **Credits built in:** All third-party licenses are listed in `THIRD_PARTY_LICENSES.md` and with `musicbot --licenses`.
+* ✅ **Credits built in:** All third-party licenses are listed in `THIRD_PARTY_LICENSES.md` and with `mercan-music-bot --licenses`.
 
 ## 💻 Usage
 
-[!NOTE] Build it once (below), then start the program in the `dist` folder: double-click `musicbot.exe` on Windows, or run `./musicbot` on Linux and macOS.
+[!NOTE] Build it once (below), then start the program in the `dist` folder: double-click `mercan-music-bot.exe` on Windows, or run `./mercan-music-bot` on Linux and macOS.
 
 1. Create the bot at https://discord.com/developers/applications: **New Application** → **Bot** tab → **Reset Token**, and copy the token. On the same page switch on **Message Content Intent** (under Privileged Gateway Intents) and click Save, because the bot reads the messages that start with `m!`.
-2. Start `musicbot`. Paste the token when asked and answer `Y` to the download question (about 150 MB).
+2. Start `mercan-music-bot`. Paste the token when asked and answer `Y` to the download question (about 150 MB).
 3. When it says the bot is online, open the link it prints to add the bot to your server.
 4. Join a voice channel and type `m!play <song name or link>` in a text channel.
 
@@ -39,17 +39,30 @@
 | `m!loop` | Repeat the current song |
 | `m!stop` | Stop and clear the queue |
 | `m!leave` | Leave the voice channel |
-| `m!help` | List the commands |
+| `m!key <letter>` | Change the letter that starts the commands in this server (needs Manage Server). After `m!key c` the commands are `c!play`, `c!skip` and so on, and `m!` stops working. Forgot it? Mention the bot: `@bot key m` |
+| `m!help` | List the commands (shows your current letter) |
 
-**Files next to the program:** `config.env` holds your token (delete it to enter a new one) and `tools/` holds the downloaded programs. Set the `MUSICBOT_HOME` variable to keep them in another folder. Set `RUST_LOG` to `info,songbird=debug` for detailed logs.
+**Files next to the program:** `config.env` holds your token (delete it to enter a new one) `tools/` holds the downloaded programs, and `prefixes.json` holds the command letter of each server. Set the `MUSICBOT_HOME` variable to keep them in another folder. Set `RUST_LOG` to `info,songbird=debug` for detailed logs.
+
+### 📥 Where the helper programs come from
+
+On the first start the bot asks before it downloads anything, and shows the exact address of each file. Everything comes from GitHub:
+
+| Program | What it does | Source |
+| --- | --- | --- |
+| yt-dlp | Finds the song and downloads its audio | Official releases of [yt-dlp/yt-dlp](https://github.com/yt-dlp/yt-dlp) |
+| Deno | Runs the JavaScript that YouTube needs | Official releases of [denoland/deno](https://github.com/denoland/deno) |
+| FFmpeg | Converts the audio for Discord | Windows and Linux: [BtbN/FFmpeg-Builds](https://github.com/BtbN/FFmpeg-Builds) (LGPL builds). macOS: [eugeneware/ffmpeg-static](https://github.com/eugeneware/ffmpeg-static). FFmpeg itself publishes only source code, so these are community builds |
+
+If you would rather not download them, answer `n` and install the three programs yourself so they are on your `PATH` (yt-dlp is the exception: the bot wants its own copy in `tools/`, or the file named by `MUSICBOT_YTDLP`).
 
 ### 🔐 Check your download
 
 Every release lists the SHA-256 checksum of each file, both in the release notes and in the `SHA256SUMS.txt` file. Compare it with your download before you run it. If the numbers differ, do not run the file.
 
 * Linux: `sha256sum -c SHA256SUMS.txt --ignore-missing`
-* macOS: `shasum -a 256 musicbot-macos-arm64.tar.gz` and compare by eye
-* Windows (PowerShell): `Get-FileHash musicbot-windows-x86_64.zip`
+* macOS: `shasum -a 256 mercan-music-bot-macos-arm64.tar.gz` and compare by eye
+* Windows (PowerShell): `Get-FileHash mercan-music-bot-windows-x86_64.zip`
 
 ### 🔧 Some videos do not play
 

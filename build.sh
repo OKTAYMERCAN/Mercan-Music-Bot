@@ -17,9 +17,9 @@ export OPUS_BUNDLED=1 OPUS_STATIC=1
 
 cargo build --release
 mkdir -p dist
-rm -f dist/musicbot   # a copy that is still running cannot be overwritten
-cp target/release/musicbot dist/
+rm -f dist/mercan-music-bot   # a copy that is still running cannot be overwritten
+cp target/release/mercan-music-bot dist/
 cp THIRD_PARTY_LICENSES.md dist/
 
 echo
-echo "Done. Start the bot with:  ./dist/musicbot"
+echo "Done. Start the bot with:  ./dist/mercan-music-bot"

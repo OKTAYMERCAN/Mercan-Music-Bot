@@ -140,7 +140,7 @@ def main():
     w("# Third-Party Licenses\n")
     w("Mercan Music Bot is built on the work of many other people. This file credits them and")
     w("reproduces the license terms that require it. The same text is built into the program:")
-    w("run `musicbot --licenses`.\n")
+    w("run `mercan-music-bot --licenses`.\n")
     w("It covers three groups:\n")
     w("1. [Programs the bot downloads on first run](#1-programs-downloaded-on-first-run)")
     w("2. [C libraries compiled into the program](#2-c-libraries-compiled-into-the-program)")

@@ -254,20 +254,64 @@ pub async fn leave(ctx: Context<'_>) -> Result<(), Error> {
     Ok(())
 }
 
+/// The command start for this server, for example `m!`.
+fn current_prefix(ctx: Context<'_>) -> String {
+    format!("{}!", ctx.data().prefixes.get(ctx.guild_id()))
+}
+
+/// Change the letter that starts the commands in this server (needs Manage Server)
+#[poise::command(prefix_command, guild_only, required_permissions = "MANAGE_GUILD", aliases("prefix"))]
+pub async fn key(
+    ctx: Context<'_>,
+    #[description = "A single letter, for example c"] letter: Option<String>,
+) -> Result<(), Error> {
+    let Some(guild) = ctx.guild_id() else {
+        return Ok(());
+    };
+    let Some(input) = letter else {
+        let now = current_prefix(ctx);
+        ctx.say(format!(
+            "Commands start with `{now}` here. To change it, type `{now}key <letter>`, for example `{now}key c`."
+        ))
+        .await?;
+        return Ok(());
+    };
+    let Some(letter) = crate::prefix::parse_letter(&input) else {
+        ctx.say("Please give one single letter, for example `key c`.").await?;
+        return Ok(());
+    };
+    if let Err(e) = ctx.data().prefixes.set(guild, letter) {
+        tracing::warn!("could not save the command letter: {e}");
+        ctx.say("❌ Could not save the new letter. Check that the bot may write to its own folder.").await?;
+        return Ok(());
+    }
+    ctx.say(format!(
+        "✅ Commands now start with `{letter}!`, for example `{letter}!play`. The old start no longer works.\n\
+         Forgot the letter? Mention the bot instead: `@{bot} key <letter>`.",
+        bot = ctx.cache().current_user().name
+    ))
+    .await?;
+    Ok(())
+}
+
 /// List the commands
 #[poise::command(prefix_command, aliases("commands"))]
 pub async fn help(ctx: Context<'_>) -> Result<(), Error> {
-    ctx.say(
-        "**Commands** (start each with `m!`)\n\
-         `m!play <name or link>`: play a song (`m!p` works too)\n\
-         `m!skip`: skip the current song\n\
-         `m!pause` / `m!resume`\n\
-         `m!queue`: show the queue\n\
-         `m!volume [0-100]`: set or show the volume (starts at 100)\n\
-         `m!loop`: repeat the current song on or off\n\
-         `m!stop`: stop and clear the queue\n\
-         `m!leave`: leave the voice channel",
-    )
+    let p = current_prefix(ctx);
+    ctx.say(format!(
+        "**Commands** (start each with `{p}`)\n\
+         `{p}play <name or link>`: play a song (`{p}p` works too)\n\
+         `{p}skip`: skip the current song\n\
+         `{p}pause` / `{p}resume`\n\
+         `{p}queue`: show the queue\n\
+         `{p}volume [0-100]`: set or show the volume (starts at 100)\n\
+         `{p}loop`: repeat the current song on or off\n\
+         `{p}stop`: stop and clear the queue\n\
+         `{p}leave`: leave the voice channel\n\
+         `{p}key <letter>`: change the letter in front of the `!` for this server (needs Manage Server)\n\
+         \n\
+         Forgot the letter? Mention the bot, for example `@bot help`."
+    ))
     .await?;
     Ok(())
 }

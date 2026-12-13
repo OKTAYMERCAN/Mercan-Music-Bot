@@ -2,6 +2,7 @@
 
 mod commands;
 mod player;
+mod prefix;
 mod setup;
 mod source;
 
@@ -22,14 +23,15 @@ const INVITE_PERMISSIONS: u64 = 3_165_184;
 static INVITE_SHOWN: AtomicBool = AtomicBool::new(false);
 
 const HELP: &str = "\
-Mercan Music Bot (musicbot)
+Mercan Music Bot
 A Discord music bot for YouTube and SoundCloud.
 
-Usage: musicbot [--licenses] [--version] [--help]
+Usage: mercan-music-bot [--licenses] [--version] [--help]
 
 Files next to the program (created on first run):
   config.env   your bot token
   tools/       yt-dlp, ffmpeg and deno
+  prefixes.json  the command letter of each server (see m!key)
 
 Set MUSICBOT_HOME to keep these files in another folder.";
 
@@ -38,6 +40,36 @@ pub type Context<'a> = poise::Context<'a, Data, Error>;
 
 pub struct Data {
     pub players: Arc<Players>,
+    pub prefixes: Arc<prefix::Prefixes>,
+}
+
+/// Each server has its own command letter (see `m!key`), so the prefix is looked up per message.
+type PrefixFuture<'a> = std::pin::Pin<
+    Box<dyn std::future::Future<Output = Result<Option<std::borrow::Cow<'static, str>>, Error>> + Send + 'a>,
+>;
+
+fn command_prefix(ctx: poise::PartialContext<'_, Data, Error>) -> PrefixFuture<'_> {
+    Box::pin(async move {
+        let letter = ctx.framework.user_data.prefixes.get(ctx.guild_id);
+        Ok(Some(format!("{letter}!").into()))
+    })
+}
+
+/// Replies with a plain explanation when someone lacks a permission; other errors use poise's default.
+async fn on_command_error(error: poise::FrameworkError<'_, Data, Error>) {
+    if let poise::FrameworkError::MissingUserPermissions { ctx, .. } = &error {
+        let _ = ctx
+            .say(
+                "🔒 This command needs the **Manage Server** permission in this server. \
+                 It belongs to your role on the server, not to the bot. Ask the server owner \
+                 or an admin to give you that permission, or to run the command for you.",
+            )
+            .await;
+        return;
+    }
+    if let Err(e) = poise::builtins::on_error(error).await {
+        tracing::warn!("could not report an error: {e}");
+    }
 }
 
 /// True if there is no other human in the bot's channel.
@@ -116,14 +148,16 @@ async fn run_bot(token: String) -> Result<(), Error> {
                 commands::repeat(),
                 commands::stop(),
                 commands::leave(),
+                commands::key(),
                 commands::help(),
             ],
             prefix_options: poise::PrefixFrameworkOptions {
-                prefix: Some("m!".into()),
+                dynamic_prefix: Some(command_prefix),
                 ..Default::default()
             },
             // Song titles containing things like @everyone must not ping anyone.
             allowed_mentions: Some(CreateAllowedMentions::new()),
+            on_error: |error| Box::pin(on_command_error(error)),
             event_handler: |fw, event| Box::pin(on_event(fw.serenity_context, event, fw.user_data)),
             ..Default::default()
         })
@@ -134,7 +168,7 @@ async fn run_bot(token: String) -> Result<(), Error> {
                 if let Err(e) = poise::builtins::register_globally(ctx, &none).await {
                     tracing::warn!("Could not remove old slash commands: {e}");
                 }
-                Ok(Data { players: Arc::default() })
+                Ok(Data { players: Arc::default(), prefixes: Arc::new(prefix::Prefixes::load(&setup::app_dir()?)) })
             })
         })
         .build();
@@ -171,7 +205,7 @@ fn real_main() -> Result<(), Error> {
     tracing_subscriber::fmt()
         .with_env_filter(
             tracing_subscriber::EnvFilter::try_from_default_env()
-                .unwrap_or_else(|_| "warn,musicbot=info".into()),
+                .unwrap_or_else(|_| "warn,mercan_music_bot=info".into()),
         )
         .init();
 

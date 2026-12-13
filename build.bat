@@ -11,10 +11,10 @@ where cmake >nul 2>nul || goto no_cmake
 
 cargo build --release || goto failed
 if not exist dist mkdir dist
-copy /y target\release\musicbot.exe dist\ >nul || goto failed
+copy /y target\release\mercan-music-bot.exe dist\ >nul || goto failed
 copy /y THIRD_PARTY_LICENSES.md dist\ >nul
 echo.
-echo Done. Start the bot by double-clicking dist\musicbot.exe
+echo Done. Start the bot by double-clicking dist\mercan-music-bot.exe
 goto end
 
 :no_cargo

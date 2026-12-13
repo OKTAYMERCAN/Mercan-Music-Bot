@@ -120,7 +120,7 @@ pub fn load_token(dir: &Path) -> Result<String, Error> {
     println!("  1. Open https://discord.com/developers/applications and click New Application");
     println!("  2. Open the Bot tab and click Reset Token");
     println!("  3. On the same page, switch on MESSAGE CONTENT INTENT (under Privileged Gateway Intents) and click Save");
-    println!("     The bot reads chat messages that start with m! so it needs this");
+    println!("     The bot reads chat messages that start with a letter and ! (m! at first) so it needs this");
     println!("  4. Copy the token and paste it below\n");
     for _ in 0..3 {
         let Some(line) = ask("Bot token: ") else { break };
@@ -154,6 +154,29 @@ struct Download {
 
 fn exe(name: &str) -> String {
     if cfg!(windows) { format!("{name}.exe") } else { name.to_string() }
+}
+
+/// What a helper program does and who makes the copy that is downloaded.
+fn about_tool(name: &str) -> (&'static str, &'static str) {
+    match name {
+        "yt-dlp" => (
+            "finds the song on YouTube or SoundCloud and downloads its audio",
+            "the yt-dlp project (https://github.com/yt-dlp/yt-dlp), official release",
+        ),
+        "deno" => (
+            "runs the JavaScript that YouTube needs, so yt-dlp can get the audio",
+            "the Deno project (https://github.com/denoland/deno), official release",
+        ),
+        "ffmpeg" if cfg!(target_os = "macos") => (
+            "converts the audio so Discord can play it",
+            "eugeneware/ffmpeg-static (https://github.com/eugeneware/ffmpeg-static), a community build, because FFmpeg itself only publishes source code",
+        ),
+        "ffmpeg" => (
+            "converts the audio so Discord can play it",
+            "BtbN/FFmpeg-Builds (https://github.com/BtbN/FFmpeg-Builds), a well-known community build, because FFmpeg itself only publishes source code",
+        ),
+        _ => ("", ""),
+    }
 }
 
 fn download_for(name: &str) -> Option<Download> {
@@ -255,8 +278,19 @@ pub async fn ensure_tools(dir: &Path) -> Result<(), Error> {
         .collect();
 
     if !missing.is_empty() {
-        println!("The bot needs these programs and could not find them: {}", missing.join(", "));
-        println!("They can be downloaded into {} (about 150 MB to download, 300 MB on disk).", tools_dir.display());
+        println!("The bot needs these programs and could not find them:\n");
+        for name in &missing {
+            let (what, who) = about_tool(name);
+            println!("  {name}: {what}");
+            println!("    Made by: {who}");
+            match download_for(name) {
+                Some(download) => println!("    Download: {}", download.url),
+                None => println!("    No download is available for this system. Install it yourself."),
+            }
+            println!();
+        }
+        println!("These downloads come only from GitHub, and the license of each is in THIRD_PARTY_LICENSES.md.");
+        println!("It goes into {} (about 150 MB to download, 300 MB on disk).", tools_dir.display());
         let answer = ask("Download them now? [Y/n] ").unwrap_or_default();
         if answer.to_lowercase().starts_with('n') {
             return Err(format!(
@@ -267,7 +301,7 @@ pub async fn ensure_tools(dir: &Path) -> Result<(), Error> {
         }
         std::fs::create_dir_all(&tools_dir)?;
         let client = reqwest::Client::builder()
-            .user_agent("musicbot")
+            .user_agent("mercan-music-bot")
             .connect_timeout(Duration::from_secs(20))
             .build()?;
         for name in &missing {
@@ -527,7 +561,7 @@ mod unpack_tests {
     const PROGRAM: &[u8] = b"#!/bin/sh\necho hello\n";
 
     fn temp_dir(name: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("musicbot-test-{name}-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("mercan-music-bot-test-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         dir

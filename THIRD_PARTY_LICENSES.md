@@ -2,7 +2,7 @@
 
 Mercan Music Bot is built on the work of many other people. This file credits them and
 reproduces the license terms that require it. The same text is built into the program:
-run `musicbot --licenses`.
+run `mercan-music-bot --licenses`.
 
 It covers three groups:
 

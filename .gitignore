@@ -3,3 +3,4 @@ dist/
 tools/
 config.env
 cookies.txt
+prefixes.json
