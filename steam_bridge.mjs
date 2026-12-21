@@ -80,7 +80,7 @@ function commonYtDlpArgs() {
   const args = [
     "--no-playlist", "--no-warnings", "--encoding", "utf-8",
     "--use-extractors", "youtube.*,soundcloud.*",
-    "--js-runtimes", "node"
+    "--js-runtimes", "deno", "--js-runtimes", "node"
   ];
   if (cookies && existsSync(cookies)) args.push("--cookies", cookies);
   return args;
