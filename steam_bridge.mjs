@@ -335,8 +335,7 @@ function installSteamPage(config) {
   const audioContext = new AudioContext({ latencyHint: "interactive" });
   const gain = audioContext.createGain();
   gain.gain.value = config.volume;
-  const microphone = audioContext.createMediaStreamDestination();
-  gain.connect(microphone);
+  let microphone = null;
 
   app.VoiceStore.SetUseEchoCancellation(false);
   app.VoiceStore.SetUseAutoGainControl(false);
@@ -349,6 +348,9 @@ function installSteamPage(config) {
   mediaDevices.getUserMedia = async constraints => {
     if (constraints && constraints.audio) {
       await audioContext.resume();
+      if (microphone) gain.disconnect(microphone);
+      microphone = audioContext.createMediaStreamDestination();
+      gain.connect(microphone);
       return microphone.stream;
     }
     return originalGetUserMedia(constraints);
@@ -737,5 +739,6 @@ async function main() {
 
 main().catch(error => {
   console.error("Steam Music Bot başlatılamadı:", error.message || error);
+  try { server.close(); } catch {}
   process.exitCode = 1;
 });
