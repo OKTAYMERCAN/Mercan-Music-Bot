@@ -708,3 +708,65 @@ mod unpack_tests {
         check(&dir, &target);
     }
 }
+
+
+#[cfg(test)]
+mod steam_config_tests {
+    use super::{load_steam_config, SteamConfig};
+    use std::path::PathBuf;
+
+    fn temp_dir(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!(
+            "mercan-music-bot-steam-config-{name}-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[test]
+    fn steam_is_disabled_without_settings() {
+        let dir = temp_dir("disabled");
+        std::fs::write(dir.join("config.env"), "DISCORD_TOKEN=unused.test.value\n").unwrap();
+        assert!(load_steam_config(&dir).unwrap().is_none());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn reads_group_voice_and_volume_settings() {
+        let dir = temp_dir("configured");
+        std::fs::write(
+            dir.join("config.env"),
+            "STEAM_GROUP_NAME=\"Mercan Friends\"\nSTEAM_VOICE_CHANNEL_NAME=\"Music Room\"\nSTEAM_VOLUME=0.35\n",
+        )
+        .unwrap();
+
+        let config: SteamConfig = load_steam_config(&dir).unwrap().unwrap();
+        assert_eq!(config.group_name, "Mercan Friends");
+        assert_eq!(config.voice_channel_name, "Music Room");
+        assert!((config.volume - 0.35).abs() < f32::EPSILON);
+        assert!(config.chrome_path.is_none());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn rejects_incomplete_steam_settings() {
+        let dir = temp_dir("incomplete");
+        std::fs::write(dir.join("config.env"), "STEAM_GROUP_NAME=Mercan Friends\n").unwrap();
+        assert!(load_steam_config(&dir).is_err());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn rejects_volume_outside_zero_to_one() {
+        let dir = temp_dir("bad-volume");
+        std::fs::write(
+            dir.join("config.env"),
+            "STEAM_GROUP_NAME=Mercan Friends\nSTEAM_VOICE_CHANNEL_NAME=Music\nSTEAM_VOLUME=2\n",
+        )
+        .unwrap();
+        assert!(load_steam_config(&dir).is_err());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+}
