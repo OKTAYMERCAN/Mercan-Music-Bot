@@ -25,7 +25,7 @@ static INVITE_SHOWN: AtomicBool = AtomicBool::new(false);
 
 const HELP: &str = "\
 Mercan Music Bot
-A Discord music bot for YouTube and SoundCloud.
+A Discord music bot for YouTube and SoundCloud, with optional experimental Steam group voice.
 
 Usage: mercan-music-bot [--licenses] [--version] [--help]
 
