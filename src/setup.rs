@@ -134,6 +134,70 @@ pub fn load_token(dir: &Path) -> Result<String, Error> {
     Err(format!("No bot token. Put it in {} as {TOKEN_KEY}=...", path.display()).into())
 }
 
+
+/// Optional Steam group voice configuration. No Steam password is stored here.
+#[derive(Clone, Debug)]
+pub struct SteamConfig {
+    pub group_name: String,
+    pub voice_channel_name: String,
+    pub volume: f32,
+    pub chrome_path: Option<PathBuf>,
+}
+
+/// Read a setting from the process environment first, then from config.env.
+fn setting(dir: &Path, key: &str) -> Option<String> {
+    if let Ok(value) = std::env::var(key) {
+        let value = value.trim().to_string();
+        if !value.is_empty() {
+            return Some(value);
+        }
+    }
+
+    let path = dir.join(CONFIG_FILE);
+    dotenvy::from_path_iter(path)
+        .ok()?
+        .flatten()
+        .find(|(name, _)| name == key)
+        .and_then(|(_, value)| {
+            let value = value.trim().to_string();
+            (!value.is_empty()).then_some(value)
+        })
+}
+
+/// Returns an empty option when Steam is not configured, leaving Discord-only use unchanged.
+pub fn load_steam_config(dir: &Path) -> Result<Option<SteamConfig>, Error> {
+    let group_name = setting(dir, "STEAM_GROUP_NAME");
+    let voice_channel_name = setting(dir, "STEAM_VOICE_CHANNEL_NAME");
+
+    if group_name.is_none() && voice_channel_name.is_none() {
+        return Ok(None);
+    }
+
+    let (Some(group_name), Some(voice_channel_name)) = (group_name, voice_channel_name) else {
+        return Err(
+            "Steam music needs both STEAM_GROUP_NAME and STEAM_VOICE_CHANNEL_NAME in config.env."
+                .into(),
+        );
+    };
+
+    let volume = match setting(dir, "STEAM_VOLUME") {
+        Some(value) => value
+            .parse::<f32>()
+            .map_err(|_| format!("STEAM_VOLUME must be a number from 0 to 1, not {value:?}"))?,
+        None => 0.4,
+    };
+    if !volume.is_finite() || !(0.0..=1.0).contains(&volume) {
+        return Err("STEAM_VOLUME must be between 0 and 1.".into());
+    }
+
+    Ok(Some(SteamConfig {
+        group_name,
+        voice_channel_name,
+        volume,
+        chrome_path: setting(dir, "STEAM_CHROME").map(PathBuf::from),
+    }))
+}
+
 // ---------------------------------------------------------------- tools ----
 
 #[derive(Clone, Copy)]
