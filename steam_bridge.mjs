@@ -20,11 +20,13 @@ const groupName = option("--group");
 const voiceName = option("--channel");
 const profileDir = option("--profile");
 const chromeOverride = option("--chrome", process.env.STEAM_CHROME || "");
-const volume = Math.max(0, Math.min(1, Number(option("--volume", "0.4")) || 0.4));
+const requestedVolume = Number(option("--volume", "0.4"));
+const volume = Number.isFinite(requestedVolume) ? Math.max(0, Math.min(1, requestedVolume)) : 0.4;
 const ytdlp = process.env.MUSICBOT_YTDLP || "yt-dlp";
 const cookies = process.env.MUSICBOT_COOKIES || "";
 const searchLimit = 350;
 const songStore = new Map();
+const STEAM_ORIGIN = "https://steamcommunity.com";
 
 if (!groupName || !voiceName || !profileDir) {
   console.error("Steam bridge needs --group, --channel and --profile.");
@@ -137,7 +139,8 @@ function runYtDlp(args, timeoutMs = 60000) {
 function json(res, status, value) {
   res.writeHead(status, {
     "Content-Type": "application/json; charset=utf-8",
-    "Access-Control-Allow-Origin": "*",
+    "Access-Control-Allow-Origin": STEAM_ORIGIN,
+    "Vary": "Origin",
     "Access-Control-Allow-Methods": "GET, OPTIONS",
     "Access-Control-Allow-Headers": "Content-Type",
     "Access-Control-Allow-Private-Network": "true",
@@ -147,9 +150,16 @@ function json(res, status, value) {
 }
 
 async function handleRequest(req, res) {
+  // This local server is intentionally callable only by the Steam web client.
+  if (req.headers.origin !== STEAM_ORIGIN) {
+    res.writeHead(403, { "Cache-Control": "no-store" });
+    return res.end("Forbidden");
+  }
+
   if (req.method === "OPTIONS") {
     res.writeHead(204, {
-      "Access-Control-Allow-Origin": "*",
+      "Access-Control-Allow-Origin": STEAM_ORIGIN,
+      "Vary": "Origin",
       "Access-Control-Allow-Methods": "GET, OPTIONS",
       "Access-Control-Allow-Headers": "Content-Type",
       "Access-Control-Allow-Private-Network": "true"
@@ -174,7 +184,7 @@ async function handleRequest(req, res) {
         ? info.formats.filter(item => item.vcodec === "none" && item.ext).sort((a, b) => (Number(b.abr) || 0) - (Number(a.abr) || 0))[0]
         : null;
       const id = Math.random().toString(36).slice(2) + Date.now().toString(36);
-      songStore.set(id, { url: mediaUrl, title: String(info.title || mediaUrl), ext: audioFormat?.ext || info.ext || "webm" });
+      songStore.set(id, { url: mediaUrl, title: String(info.title || mediaUrl), ext: audioFormat?.ext || info.ext || "webm", formatId: audioFormat?.format_id || null });
       if (songStore.size > 120) songStore.delete(songStore.keys().next().value);
       return json(res, 200, { id, title: info.title || mediaUrl, duration: info.duration || null });
     } catch (error) {
@@ -186,7 +196,7 @@ async function handleRequest(req, res) {
     const id = decodeURIComponent(url.pathname.slice("/stream/".length));
     const song = songStore.get(id);
     if (!song) {
-      res.writeHead(404, { "Access-Control-Allow-Origin": "*" });
+      res.writeHead(404, { "Access-Control-Allow-Origin": STEAM_ORIGIN, "Vary": "Origin" });
       return res.end("Song not found");
     }
     const contentTypes = {
@@ -195,13 +205,14 @@ async function handleRequest(req, res) {
     };
     res.writeHead(200, {
       "Content-Type": contentTypes[song.ext] || "application/octet-stream",
-      "Access-Control-Allow-Origin": "*",
+      "Access-Control-Allow-Origin": STEAM_ORIGIN,
+      "Vary": "Origin",
       "Access-Control-Allow-Private-Network": "true",
       "Cache-Control": "no-store",
       "Accept-Ranges": "none"
     });
     const child = spawn(ytdlp, [
-      ...commonYtDlpArgs(), "-q", "--no-progress", "-f", "bestaudio/best",
+      ...commonYtDlpArgs(), "-q", "--no-progress", "-f", song.formatId || "bestaudio/best",
       "-o", "-", "--", song.url
     ], { stdio: ["ignore", "pipe", "pipe"], windowsHide: true });
     let errorText = "";
@@ -422,10 +433,35 @@ function installSteamPage(config) {
     const argument = split < 0 ? "" : line.slice(split + 1).trim();
 
     if (command === "help" || command === "commands") {
-      send(room, "🎵 Steam komutları: play <şarkı/link>, skip, pause, resume, queue, volume [0-100], loop, stop, leave.");
+      send(room, "🎵 Steam komutları: play <şarkı/link>, skip, pause, resume, queue, volume [0-100], loop, stop, leave, join.");
+      return;
+    }
+    if (command === "join") {
+      try {
+        const activeGroupId = app.ChatStore.m_mapChatGroups.entries()
+          ? Array.from(app.ChatStore.m_mapChatGroups.entries()).find(([, item]) => String(item.name || "").toLowerCase() === config.groupName.toLowerCase())?.[0]
+          : null;
+        if (!activeGroupId) throw new Error("Steam grubu bulunamadı.");
+        app.ChatStore.IncRefActiveChatRoomGroup(activeGroupId, true);
+        await app.ChatStore.SendActiveChatRoomGroupsToServer();
+        app.GroupMemberStore.RegisterForGroupMemberList(() => {}, activeGroupId);
+        app.GroupMemberStore.PerformInitialPopulate(activeGroupId);
+        const voiceGroup = app.ChatStore.GetChatRoomGroup(activeGroupId);
+        const channel = voiceGroup.voiceRoomList.find(item => item.name === config.voiceName);
+        if (!channel) throw new Error("Ses kanalı bulunamadı: " + config.voiceName);
+        channel.StartVoiceChat();
+        window.currentVoiceChat = channel;
+        send(room, "🔊 " + config.voiceName + " kanalına katıldım.");
+      } catch (error) {
+        send(room, "❌ Ses kanalına katılamadım: " + String(error.message || error).slice(0, 250));
+      }
       return;
     }
     if (command === "play" || command === "p" || command === "playurl") {
+      if (app.VoiceStore.GetActiveVoiceChatID() == null || app.VoiceStore.GetActiveVoiceChatID() === 0) {
+        send(room, "Önce ses kanalına katılmam gerekiyor. `join` komutunu kullan.");
+        return;
+      }
       if (!argument) {
         if (current && audio.paused) {
           await audio.play();
@@ -607,6 +643,7 @@ async function main() {
   ];
   if (process.env.STEAM_HEADLESS === "1") chromeArgs.unshift("--headless=new");
   const chrome = spawn(chromePath, chromeArgs, { stdio: "ignore", windowsHide: false });
+  chrome.on("error", error => console.error("Chrome başlatılamadı:", error.message));
 
   let stopping = false;
   const cleanup = () => {
@@ -621,6 +658,7 @@ async function main() {
 
   console.log("Steam Chat Chromium açıldı: ilk girişte bot hesabıyla oturum aç ve Steam Guard adımını tamamla.");
   console.log("Kullanılan hesap: ayrı bir Steam bot hesabı önerilir.");
+  console.log("Chrome profili Steam oturumunu içerir; bu klasörü paylaşma: " + profileDir);
   console.log("Hedef grup: " + groupName + " | Ses kanalı: " + voiceName);
 
   let connected = false;
@@ -680,10 +718,11 @@ async function main() {
       while (!stopping && chrome.exitCode === null) {
         await delay(5000);
         const healthy = await cdp.evaluate("Boolean(window.g_FriendsUIApp && window.__mercanSteamMusic && window.__mercanSteamMusic.installed)");
-        if (!healthy) break;
+        if (!healthy) { connected = false; break; }
       }
       cdp.close();
     } catch (error) {
+      connected = false;
       if (!stopping) console.error("Steam bridge:", error.message || error);
       cdp?.close();
       await delay(3000);
