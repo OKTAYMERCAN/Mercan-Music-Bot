@@ -753,7 +753,7 @@ mod steam_config_tests {
     #[test]
     fn rejects_incomplete_steam_settings() {
         let dir = temp_dir("incomplete");
-        std::fs::write(dir.join("config.env"), "STEAM_GROUP_NAME=Mercan Friends\n").unwrap();
+        std::fs::write(dir.join("config.env"), "STEAM_GROUP_NAME=\"Mercan Friends\"\n").unwrap();
         assert!(load_steam_config(&dir).is_err());
         std::fs::remove_dir_all(dir).unwrap();
     }
