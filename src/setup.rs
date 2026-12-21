@@ -134,6 +134,70 @@ pub fn load_token(dir: &Path) -> Result<String, Error> {
     Err(format!("No bot token. Put it in {} as {TOKEN_KEY}=...", path.display()).into())
 }
 
+
+/// Optional Steam group voice configuration. No Steam password is stored here.
+#[derive(Clone, Debug)]
+pub struct SteamConfig {
+    pub group_name: String,
+    pub voice_channel_name: String,
+    pub volume: f32,
+    pub chrome_path: Option<PathBuf>,
+}
+
+/// Read a setting from the process environment first, then from config.env.
+fn setting(dir: &Path, key: &str) -> Option<String> {
+    if let Ok(value) = std::env::var(key) {
+        let value = value.trim().to_string();
+        if !value.is_empty() {
+            return Some(value);
+        }
+    }
+
+    let path = dir.join(CONFIG_FILE);
+    dotenvy::from_path_iter(path)
+        .ok()?
+        .flatten()
+        .find(|(name, _)| name == key)
+        .and_then(|(_, value)| {
+            let value = value.trim().to_string();
+            (!value.is_empty()).then_some(value)
+        })
+}
+
+/// Returns an empty option when Steam is not configured, leaving Discord-only use unchanged.
+pub fn load_steam_config(dir: &Path) -> Result<Option<SteamConfig>, Error> {
+    let group_name = setting(dir, "STEAM_GROUP_NAME");
+    let voice_channel_name = setting(dir, "STEAM_VOICE_CHANNEL_NAME");
+
+    if group_name.is_none() && voice_channel_name.is_none() {
+        return Ok(None);
+    }
+
+    let (Some(group_name), Some(voice_channel_name)) = (group_name, voice_channel_name) else {
+        return Err(
+            "Steam music needs both STEAM_GROUP_NAME and STEAM_VOICE_CHANNEL_NAME in config.env."
+                .into(),
+        );
+    };
+
+    let volume = match setting(dir, "STEAM_VOLUME") {
+        Some(value) => value
+            .parse::<f32>()
+            .map_err(|_| format!("STEAM_VOLUME must be a number from 0 to 1, not {value:?}"))?,
+        None => 0.4,
+    };
+    if !volume.is_finite() || !(0.0..=1.0).contains(&volume) {
+        return Err("STEAM_VOLUME must be between 0 and 1.".into());
+    }
+
+    Ok(Some(SteamConfig {
+        group_name,
+        voice_channel_name,
+        volume,
+        chrome_path: setting(dir, "STEAM_CHROME").map(PathBuf::from),
+    }))
+}
+
 // ---------------------------------------------------------------- tools ----
 
 #[derive(Clone, Copy)]
@@ -642,5 +706,67 @@ mod unpack_tests {
         tar.into_inner().unwrap().finish().unwrap();
         unpack(&archive, &target, Pack::TarXz, "tool").unwrap();
         check(&dir, &target);
+    }
+}
+
+
+#[cfg(test)]
+mod steam_config_tests {
+    use super::{load_steam_config, SteamConfig};
+    use std::path::PathBuf;
+
+    fn temp_dir(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!(
+            "mercan-music-bot-steam-config-{name}-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[test]
+    fn steam_is_disabled_without_settings() {
+        let dir = temp_dir("disabled");
+        std::fs::write(dir.join("config.env"), "DISCORD_TOKEN=unused.test.value\n").unwrap();
+        assert!(load_steam_config(&dir).unwrap().is_none());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn reads_group_voice_and_volume_settings() {
+        let dir = temp_dir("configured");
+        std::fs::write(
+            dir.join("config.env"),
+            "STEAM_GROUP_NAME=\"Mercan Friends\"\nSTEAM_VOICE_CHANNEL_NAME=\"Music Room\"\nSTEAM_VOLUME=0.35\n",
+        )
+        .unwrap();
+
+        let config: SteamConfig = load_steam_config(&dir).unwrap().unwrap();
+        assert_eq!(config.group_name, "Mercan Friends");
+        assert_eq!(config.voice_channel_name, "Music Room");
+        assert!((config.volume - 0.35).abs() < f32::EPSILON);
+        assert!(config.chrome_path.is_none());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn rejects_incomplete_steam_settings() {
+        let dir = temp_dir("incomplete");
+        std::fs::write(dir.join("config.env"), "STEAM_GROUP_NAME=\"Mercan Friends\"\n").unwrap();
+        assert!(load_steam_config(&dir).is_err());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn rejects_volume_outside_zero_to_one() {
+        let dir = temp_dir("bad-volume");
+        std::fs::write(
+            dir.join("config.env"),
+            "STEAM_GROUP_NAME=Mercan Friends\nSTEAM_VOICE_CHANNEL_NAME=Music\nSTEAM_VOLUME=2\n",
+        )
+        .unwrap();
+        assert!(load_steam_config(&dir).is_err());
+        std::fs::remove_dir_all(dir).unwrap();
     }
 }

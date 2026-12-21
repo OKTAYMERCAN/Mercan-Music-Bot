@@ -5,6 +5,7 @@ mod player;
 mod prefix;
 mod setup;
 mod source;
+mod steam;
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
@@ -24,7 +25,7 @@ static INVITE_SHOWN: AtomicBool = AtomicBool::new(false);
 
 const HELP: &str = "\
 Mercan Music Bot
-A Discord music bot for YouTube and SoundCloud.
+A Discord music bot for YouTube and SoundCloud, with optional experimental Steam group voice.
 
 Usage: mercan-music-bot [--licenses] [--version] [--help]
 
@@ -127,7 +128,21 @@ async fn on_event(ctx: &serenity::all::Context, event: &FullEvent, data: &Data) 
     Ok(())
 }
 
-async fn run_bot(token: String) -> Result<(), Error> {
+async fn run_bot(token: String, steam_config: Option<setup::SteamConfig>, app_dir: std::path::PathBuf) -> Result<(), Error> {
+    // Steam is optional: a missing Node.js/Chromium installation must not block Discord.
+    let _steam_child = steam_config.as_ref().and_then(|config| {
+        match steam::start(config, &app_dir) {
+            Ok(child) => {
+                tracing::info!("Steam music bridge started.");
+                Some(child)
+            }
+            Err(error) => {
+                tracing::warn!("Steam music is disabled: {error}");
+                None
+            }
+        }
+    });
+
     // YouTube changes often; keep our own yt-dlp current while the bot runs.
     tokio::spawn(async {
         loop {
@@ -211,6 +226,13 @@ fn real_main() -> Result<(), Error> {
 
     let dir = setup::app_dir()?;
     let token = setup::load_token(&dir)?;
+    let steam_config = match setup::load_steam_config(&dir) {
+        Ok(config) => config,
+        Err(error) => {
+            eprintln!("Steam music is disabled: {error}");
+            None
+        }
+    };
     tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()?
@@ -219,7 +241,7 @@ fn real_main() -> Result<(), Error> {
     tokio::runtime::Builder::new_multi_thread()
         .enable_all()
         .build()?
-        .block_on(run_bot(token))
+        .block_on(run_bot(token, steam_config, dir))
         .map_err(|e| {
             format!(
                 "{e}\n\nIf the problem is the token, delete config.env (next to the program) and start again to enter a new one. If it mentions intents, switch on MESSAGE CONTENT INTENT on the Bot page at https://discord.com/developers/applications and save."

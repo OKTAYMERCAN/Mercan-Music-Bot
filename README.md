@@ -4,7 +4,7 @@
 ![Platform](https://img.shields.io/badge/platform-Linux%20%7C%20Windows%20%7C%20macOS-darkred.svg)
 ![Setup](https://img.shields.io/badge/setup-automatic-brightgreen.svg)
 
-**Mercan Music Bot** is a music bot for Discord, written in Rust. It plays YouTube and SoundCloud audio in voice channels and is controlled with chat commands that start with `m!`. It is one small program: on the first start it asks for your bot token and downloads the helper programs it needs, so there is nothing else to install.
+**Mercan Music Bot** is a Rust music bot for Discord with an optional, experimental Steam group voice integration. It plays YouTube and SoundCloud audio in voice channels and is controlled with chat commands. Discord-only use stays self-contained; Steam voice additionally needs Node.js 22+ and Google Chrome or Chromium.
 
 ## 🚀 Key Features
 
@@ -15,6 +15,7 @@
 * ✅ **Chat commands:** `m!play`, `m!skip`, `m!pause`, `m!resume`, `m!queue`, `m!volume`, `m!loop`, `m!stop`, `m!leave`, `m!key` and `m!help`. The letter in front of the `!` can be changed for each server with `m!key`. The volume starts at 100%. Search by song name or paste a YouTube or SoundCloud link. One queue per server, up to 100 songs.
 * ✅ **Prints the invite link:** When the bot is online it shows the link to add it to a server, so you do not have to build one by hand.
 * ✅ **Current Discord voice:** Built on [songbird](https://github.com/serenity-rs/songbird), which supports Discord's end-to-end encrypted voice (DAVE).
+* 🧪 **Experimental Steam group voice:** An optional browser bridge joins a configured Steam group voice channel and streams the same YouTube/SoundCloud sources. It uses a separate queue and Steam account session; Discord keeps working independently.
 * ✅ **Careful by default:** Only YouTube and SoundCloud addresses are accepted. Song titles can never ping `@everyone`. The bot leaves when everyone has left the channel (after 60 seconds) or when nothing has played for 5 minutes. Only people in the bot's voice channel can control it.
 * ✅ **Self-contained:** The Opus audio library is built into the program, so it does not depend on what is installed on the computer.
 * ✅ **Credits built in:** All third-party licenses are listed in `THIRD_PARTY_LICENSES.md` and with `mercan-music-bot --licenses`.
@@ -41,6 +42,42 @@
 | `m!leave` | Leave the voice channel |
 | `m!key <letter>` | Change the letter that starts the commands in this server (needs Manage Server). After `m!key c` the commands are `c!play`, `c!skip` and so on, and `m!` stops working. Forgot it? Mention the bot: `@bot key m` |
 | `m!help` | List the commands (shows your current letter) |
+
+### 🎮 Steam group voice (optional, experimental)
+
+Steam music is disabled unless you configure it. The Steam integration is separate from Discord and needs:
+
+- **Node.js 22 or newer** on your PATH.
+- **Google Chrome or Chromium** installed.
+- A separate Steam account recommended for the bot, already invited to your Steam group and allowed to join its voice channel.
+
+After the first Discord setup, edit `config.env` and add these settings (use the exact Steam group and voice-channel names):
+
+```env
+STEAM_GROUP_NAME="Your Steam group"
+STEAM_VOICE_CHANNEL_NAME="Music"
+STEAM_VOLUME=0.4
+# Optional if Chrome/Chromium is not on PATH:
+# STEAM_CHROME="C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe"
+```
+
+On the next start, a separate Chrome profile opens at Steam Chat. Sign in to the bot account and complete Steam Guard in that window. The session is kept in `steam-profile/`; it contains your Steam login session, so do not share or upload that folder. The bot joins the configured voice channel automatically.
+
+In a text channel in the configured Steam group, use Steam's actual mention picker to mention the bot, followed by a command:
+
+| Steam chat command | Description |
+|---|---|
+| `@Bot play <song name or link>` | Search and play a song, or add it to the queue |
+| `@Bot skip` | Skip the current song |
+| `@Bot pause` / `@Bot resume` | Pause or resume |
+| `@Bot queue` | Show the current song and queue |
+| `@Bot volume [0-100]` | Set or show Steam playback volume |
+| `@Bot loop` | Toggle repeating the current song |
+| `@Bot stop` | Stop playback and clear the queue |
+| `@Bot leave` / `@Bot join` | Leave or rejoin the configured Steam voice channel |
+| `@Bot help` | Show Steam commands |
+
+Replace `@Bot` by selecting the logged-in bot account in Steam's mention picker; typing the text without creating a real mention will not trigger a command. Only members of the configured group can invoke these commands. The Steam bridge uses Steam's web chat internals rather than a documented public bot API; Steam can change those internals at any time, so this feature is experimental. If Node.js or Chrome is missing, the Steam feature is disabled and Discord continues to run.
 
 **Files next to the program:** `config.env` holds your token (delete it to enter a new one) `tools/` holds the downloaded programs, and `prefixes.json` holds the command letter of each server. Set the `MUSICBOT_HOME` variable to keep them in another folder. Set `RUST_LOG` to `info,songbird=debug` for detailed logs.
 
@@ -105,7 +142,7 @@ The result is the `dist` folder with the program and `THIRD_PARTY_LICENSES.md`. 
 
 ## 🚀 Future Roadmap
 
-* 🎮 **Steam Music Bot feature:** There is no steam music bot exist(at least I don't know) so I'm planning to add this feature...
+* 🎮 **Steam group voice:** Experimental support is now available; see the Steam setup section above.
 
 ## 📄 License
 
