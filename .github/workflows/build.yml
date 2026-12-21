@@ -35,6 +35,11 @@ jobs:
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Check Steam bridge syntax
+        run: node --check steam_bridge.mjs
       - name: Build Opus into the program (Linux, macOS)
         if: runner.os != 'Windows'
         run: |
