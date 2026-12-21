@@ -372,7 +372,11 @@ function installSteamPage(config) {
   function send(room, text) {
     try {
       if (room && typeof room.SendChatMessage === "function") {
-        room.SendChatMessage(String(text).replace(/@everyone/gi, "@ everyone").replace(/@here/gi, "@ here").slice(0, 3500));
+        const safeText = String(text)
+          .replace(/@everyone/gi, "@ everyone")
+          .replace(/@here/gi, "@ here")
+          .replace(/\[\/?mention(?:=\d+)?\]/gi, "");
+        room.SendChatMessage(safeText.slice(0, 3500));
       }
     } catch (error) {
       console.warn("Steam chat reply failed:", error);
@@ -438,9 +442,8 @@ function installSteamPage(config) {
     }
     if (command === "join") {
       try {
-        const activeGroupId = app.ChatStore.m_mapChatGroups.entries()
-          ? Array.from(app.ChatStore.m_mapChatGroups.entries()).find(([, item]) => String(item.name || "").toLowerCase() === config.groupName.toLowerCase())?.[0]
-          : null;
+        const activeGroupId = Array.from(app.ChatStore.m_mapChatGroups.entries())
+          .find(([, item]) => String(item.name || "").toLowerCase() === config.groupName.toLowerCase())?.[0] ?? null;
         if (!activeGroupId) throw new Error("Steam grubu bulunamadı.");
         app.ChatStore.IncRefActiveChatRoomGroup(activeGroupId, true);
         await app.ChatStore.SendActiveChatRoomGroupsToServer();
@@ -458,7 +461,8 @@ function installSteamPage(config) {
       return;
     }
     if (command === "play" || command === "p" || command === "playurl") {
-      if (app.VoiceStore.GetActiveVoiceChatID() == null || app.VoiceStore.GetActiveVoiceChatID() === 0) {
+      const activeVoiceId = app.VoiceStore.GetActiveVoiceChatID();
+      if (activeVoiceId == null || activeVoiceId === 0 || activeVoiceId === "0") {
         send(room, "Önce ses kanalına katılmam gerekiyor. `join` komutunu kullan.");
         return;
       }
