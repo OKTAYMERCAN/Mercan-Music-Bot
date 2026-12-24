@@ -26,11 +26,16 @@ impl Prefixes {
             .map(|saved| {
                 saved
                     .into_iter()
-                    .filter_map(|(guild, letter)| Some((guild.parse().ok()?, parse_letter(&letter)?)))
+                    .filter_map(|(guild, letter)| {
+                        Some((guild.parse().ok()?, parse_letter(&letter)?))
+                    })
                     .collect()
             })
             .unwrap_or_default();
-        Self { file, letters: RwLock::new(letters) }
+        Self {
+            file,
+            letters: RwLock::new(letters),
+        }
     }
 
     pub fn get(&self, guild: Option<GuildId>) -> char {
@@ -44,8 +49,10 @@ impl Prefixes {
         let text = {
             let mut letters = self.letters.write().map_err(|_| "prefix list is locked")?;
             letters.insert(guild.get(), letter);
-            let saved: HashMap<String, String> =
-                letters.iter().map(|(g, l)| (g.to_string(), l.to_string())).collect();
+            let saved: HashMap<String, String> = letters
+                .iter()
+                .map(|(g, l)| (g.to_string(), l.to_string()))
+                .collect();
             serde_json::to_string_pretty(&saved)?
         };
         // Write to a side file first so a crash cannot leave a half-written list.
@@ -89,7 +96,10 @@ mod tests {
 
     #[test]
     fn saved_letters_survive_a_restart() {
-        let dir = std::env::temp_dir().join(format!("mercan-music-bot-prefix-test-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!(
+            "mercan-music-bot-prefix-test-{}",
+            std::process::id()
+        ));
         std::fs::create_dir_all(&dir).unwrap();
         let guild = GuildId::new(42);
         let first = Prefixes::load(&dir);

@@ -36,7 +36,10 @@ pub struct Player {
 impl Player {
     fn new() -> Self {
         Self {
-            state: Mutex::new(State { volume: 1.0, ..State::default() }),
+            state: Mutex::new(State {
+                volume: 1.0,
+                ..State::default()
+            }),
             added: Notify::new(),
             closed: AtomicBool::new(false),
         }
@@ -140,7 +143,10 @@ async fn run(
         };
 
         let Some(song) = next else {
-            if tokio::time::timeout(IDLE_TIMEOUT, player.added.notified()).await.is_err() {
+            if tokio::time::timeout(IDLE_TIMEOUT, player.added.notified())
+                .await
+                .is_err()
+            {
                 let slot = players.slot(guild);
                 let mut content = slot.lock().await;
                 // A song may have been added while we were waiting.
@@ -160,13 +166,20 @@ async fn run(
             Err(e) => {
                 tracing::error!("Could not play {}: {e}", song.url);
                 let reason: String = e.to_string().chars().take(300).collect();
-                say(&http, channel, format!("❌ Could not play **{}**: {reason}", song.title)).await;
+                say(
+                    &http,
+                    channel,
+                    format!("❌ Could not play **{}**: {reason}", song.title),
+                )
+                .await;
                 player.state().current = None;
                 continue;
             }
         };
 
-        let Some(call) = manager.get(guild) else { break };
+        let Some(call) = manager.get(guild) else {
+            break;
+        };
         let (tx, mut rx) = mpsc::unbounded_channel();
 
         let track = {
@@ -190,7 +203,10 @@ async fn run(
         match &ready {
             Ok(()) => {
                 if previous != Some(song.id) {
-                    let text = format!("🎶 Now playing: **{}** (requested by {})", song.title, song.requester);
+                    let text = format!(
+                        "🎶 Now playing: **{}** (requested by {})",
+                        song.title, song.requester
+                    );
                     say(&http, channel, text).await;
                 }
                 previous = Some(song.id);
@@ -198,7 +214,12 @@ async fn run(
             }
             Err(e) if !skipped => {
                 tracing::error!("Playback error {}: {e}", song.url);
-                say(&http, channel, format!("❌ Could not play **{}**.", song.title)).await;
+                say(
+                    &http,
+                    channel,
+                    format!("❌ Could not play **{}**.", song.title),
+                )
+                .await;
             }
             Err(_) => {}
         }

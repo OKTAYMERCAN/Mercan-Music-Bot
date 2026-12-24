@@ -2,8 +2,9 @@
 //!
 //! * `config.env` next to the program holds the bot token. If it is missing,
 //!   the program asks for the token and creates the file.
-//! * `tools/` next to the program holds yt-dlp, ffmpeg and deno. Anything that
-//!   is neither there nor on PATH is downloaded after asking.
+//! * `tools/` next to the program holds fallback copies of yt-dlp, ffmpeg and
+//!   deno. Compatible system tools are preferred; only missing/incompatible
+//!   tools are downloaded into this folder after asking.
 
 use std::env::consts::{ARCH, OS};
 use std::ffi::OsString;
@@ -13,6 +14,7 @@ use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 use std::time::Duration;
 
+use crate::i18n::Language;
 use crate::Error;
 
 const CONFIG_FILE: &str = "config.env";
@@ -22,7 +24,8 @@ const TOKEN_KEY: &str = "DISCORD_TOKEN";
 pub struct Tools {
     pub ytdlp: PathBuf,
     pub ffmpeg: PathBuf,
-    /// PATH for child processes: the tools folder comes first so yt-dlp finds deno.
+    pub deno: PathBuf,
+    /// PATH with the selected Deno directory first, followed by the system PATH.
     pub path: OsString,
     /// True if yt-dlp is our own copy, which is safe to self-update.
     pub ytdlp_managed: bool,
@@ -36,6 +39,7 @@ pub fn tools() -> &'static Tools {
     TOOLS.get_or_init(|| Tools {
         ytdlp: PathBuf::from("yt-dlp"),
         ffmpeg: PathBuf::from("ffmpeg"),
+        deno: PathBuf::from("deno"),
         path: std::env::var_os("PATH").unwrap_or_default(),
         ytdlp_managed: false,
         cookies: None,
@@ -51,7 +55,9 @@ pub fn app_dir() -> Result<PathBuf, Error> {
         return Ok(dir);
     }
     let exe = std::env::current_exe()?;
-    let dir = exe.parent().ok_or("Cannot find the folder this program is in")?;
+    let dir = exe
+        .parent()
+        .ok_or("Cannot find the folder this program is in")?;
     Ok(dir.to_path_buf())
 }
 
@@ -77,7 +83,9 @@ pub fn clean_token(raw: &str) -> Option<String> {
     let parts: Vec<&str> = token.split('.').collect();
     let valid = parts.len() == 3
         && parts.iter().zip([18, 5, 20]).all(|(p, min)| {
-            p.len() >= min && p.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+            p.len() >= min
+                && p.chars()
+                    .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
         });
     valid.then(|| token.to_string())
 }
@@ -106,7 +114,7 @@ fn save_token(path: &Path, token: &str) -> Result<(), Error> {
 }
 
 /// Returns the bot token, asking for it (and saving it) on the first run.
-pub fn load_token(dir: &Path) -> Result<String, Error> {
+pub fn load_token(dir: &Path, language: Language) -> Result<String, Error> {
     if let Some(token) = std::env::var(TOKEN_KEY).ok().and_then(|t| clean_token(&t)) {
         return Ok(token);
     }
@@ -115,23 +123,62 @@ pub fn load_token(dir: &Path) -> Result<String, Error> {
         return Ok(token);
     }
 
-    println!("No bot token found, so this looks like the first run.\n");
-    println!("To get a token:");
-    println!("  1. Open https://discord.com/developers/applications and click New Application");
-    println!("  2. Open the Bot tab and click Reset Token");
-    println!("  3. On the same page, switch on MESSAGE CONTENT INTENT (under Privileged Gateway Intents) and click Save");
-    println!("     The bot reads chat messages that start with a letter and ! (m! at first) so it needs this");
-    println!("  4. Copy the token and paste it below\n");
+    println!(
+        "{}\n",
+        language.text(
+            "No bot token found, so this looks like the first run.",
+            "Bot tokenı bulunamadı; bu ilk çalıştırma gibi görünüyor."
+        )
+    );
+    println!("{}", language.text("To get a token:", "Token almak için:"));
+    println!(
+        "  1. {}",
+        language.text(
+            "Open https://discord.com/developers/applications and click New Application",
+            "https://discord.com/developers/applications adresini aç ve New Application'a tıkla"
+        )
+    );
+    println!(
+        "  2. {}",
+        language.text(
+            "Open the Bot tab and click Reset Token",
+            "Bot sekmesini aç ve Reset Token'a tıkla"
+        )
+    );
+    println!("  3. {}", language.text("Enable MESSAGE CONTENT INTENT under Privileged Gateway Intents, then Save", "Privileged Gateway Intents altında MESSAGE CONTENT INTENT seçeneğini aç ve Save'e tıkla"));
+    println!("     {}", language.text("The bot needs this to read messages that start with a letter and ! (m! initially).", "Botun m! gibi harf ve ! ile başlayan sohbet mesajlarını okuyabilmesi için bu izin gerekli."));
+    println!(
+        "  4. {}\n",
+        language.text(
+            "Copy the token and paste it below",
+            "Tokenı kopyala ve aşağıya yapıştır"
+        )
+    );
     for _ in 0..3 {
-        let Some(line) = ask("Bot token: ") else { break };
+        let Some(line) = ask(language.text("Bot token: ", "Bot tokenı: ")) else {
+            break;
+        };
         if let Some(token) = clean_token(&line) {
             save_token(&path, &token)?;
-            println!("\nSaved to {}. Keep that file private.\n", path.display());
+            println!(
+                "\n{} {}. {}\n",
+                language.text("Saved to", "Şuraya kaydedildi:"),
+                path.display(),
+                language.text("Keep that file private.", "Bu dosyayı gizli tut.")
+            );
             return Ok(token);
         }
-        println!("That does not look like a bot token. It is one long line of letters and numbers with two dots in it. Try again.");
+        println!("{}", language.text("That does not look like a bot token. It should be one long line with two dots in it. Try again.", "Bu bir bot tokenına benzemiyor. İki nokta içeren tek uzun satır olmalı. Tekrar dene."));
     }
-    Err(format!("No bot token. Put it in {} as {TOKEN_KEY}=...", path.display()).into())
+    Err(format!(
+        "{} {} {TOKEN_KEY}=...",
+        language.text(
+            "No bot token. Put it in",
+            "Bot tokenı bulunamadı. Şuraya ekle:"
+        ),
+        path.display()
+    )
+    .into())
 }
 
 // ---------------------------------------------------------------- tools ----
@@ -153,26 +200,30 @@ struct Download {
 }
 
 fn exe(name: &str) -> String {
-    if cfg!(windows) { format!("{name}.exe") } else { name.to_string() }
+    if cfg!(windows) {
+        format!("{name}.exe")
+    } else {
+        name.to_string()
+    }
 }
 
 /// What a helper program does and who makes the copy that is downloaded.
-fn about_tool(name: &str) -> (&'static str, &'static str) {
+fn about_tool(name: &str, language: Language) -> (&'static str, &'static str) {
     match name {
         "yt-dlp" => (
-            "finds the song on YouTube or SoundCloud and downloads its audio",
+            language.text("finds the song on YouTube or SoundCloud and downloads its audio", "YouTube veya SoundCloud'da şarkıyı bulur ve sesini indirir"),
             "the yt-dlp project (https://github.com/yt-dlp/yt-dlp), official release",
         ),
         "deno" => (
-            "runs the JavaScript that YouTube needs, so yt-dlp can get the audio",
+            language.text("runs the JavaScript that YouTube needs, so yt-dlp can get the audio", "YouTube'un ihtiyaç duyduğu JavaScript'i çalıştırır; böylece yt-dlp sesi alabilir"),
             "the Deno project (https://github.com/denoland/deno), official release",
         ),
         "ffmpeg" if cfg!(target_os = "macos") => (
-            "converts the audio so Discord can play it",
+            language.text("converts the audio for Discord and, on Linux, routes Steam music to the virtual microphone", "Discord için sesi dönüştürür; Linux'ta Steam müziğini sanal mikrofona yönlendirir"),
             "eugeneware/ffmpeg-static (https://github.com/eugeneware/ffmpeg-static), a community build, because FFmpeg itself only publishes source code",
         ),
         "ffmpeg" => (
-            "converts the audio so Discord can play it",
+            language.text("converts the audio for Discord and, on Linux, routes Steam music to the virtual microphone", "Discord için sesi dönüştürür; Linux'ta Steam müziğini sanal mikrofona yönlendirir"),
             "BtbN/FFmpeg-Builds (https://github.com/BtbN/FFmpeg-Builds), a well-known community build, because FFmpeg itself only publishes source code",
         ),
         _ => ("", ""),
@@ -192,7 +243,10 @@ fn download_for(name: &str) -> Option<Download> {
                 _ => return None,
             };
             Some(Download {
-                url: github("yt-dlp/yt-dlp", &format!("releases/latest/download/{asset}")),
+                url: github(
+                    "yt-dlp/yt-dlp",
+                    &format!("releases/latest/download/{asset}"),
+                ),
                 pack: Pack::Raw,
                 inner: String::new(),
             })
@@ -208,7 +262,10 @@ fn download_for(name: &str) -> Option<Download> {
                 _ => return None,
             };
             Some(Download {
-                url: github("denoland/deno", &format!("releases/latest/download/deno-{triple}.zip")),
+                url: github(
+                    "denoland/deno",
+                    &format!("releases/latest/download/deno-{triple}.zip"),
+                ),
                 pack: Pack::Zip,
                 inner: exe("deno"),
             })
@@ -216,12 +273,18 @@ fn download_for(name: &str) -> Option<Download> {
         "ffmpeg" => {
             // LGPL builds for Windows and Linux; the macOS build is the only one on GitHub.
             let btbn = |asset: &str, pack| Download {
-                url: github("BtbN/FFmpeg-Builds", &format!("releases/download/latest/ffmpeg-master-latest-{asset}")),
+                url: github(
+                    "BtbN/FFmpeg-Builds",
+                    &format!("releases/download/latest/ffmpeg-master-latest-{asset}"),
+                ),
                 pack,
                 inner: exe("ffmpeg"),
             };
             let mac = |asset: &str| Download {
-                url: github("eugeneware/ffmpeg-static", &format!("releases/latest/download/{asset}")),
+                url: github(
+                    "eugeneware/ffmpeg-static",
+                    &format!("releases/latest/download/{asset}"),
+                ),
                 pack: Pack::Gz,
                 inner: String::new(),
             };
@@ -239,92 +302,333 @@ fn download_for(name: &str) -> Option<Download> {
     }
 }
 
-/// Our own copy first, then whatever is installed on the system.
-fn find(tools_dir: &Path, name: &str) -> Option<PathBuf> {
-    let local = tools_dir.join(exe(name));
-    if local.is_file() {
-        return Some(local);
+/// Check whether a candidate binary can be executed.
+fn is_executable(path: &Path) -> bool {
+    if !path.is_file() {
+        return false;
     }
-    which::which(name).ok()
+
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::metadata(path).is_ok_and(|metadata| metadata.permissions().mode() & 0o111 != 0)
+    }
+
+    #[cfg(not(unix))]
+    {
+        true
+    }
 }
 
-/// yt-dlp must be recent, so a copy installed by the system (often months old)
-/// is not used. Only `tools/yt-dlp` or the file named by MUSICBOT_YTDLP counts.
-fn find_ytdlp(tools_dir: &Path) -> Option<PathBuf> {
-    if let Some(custom) = std::env::var_os("MUSICBOT_YTDLP") {
-        let custom = PathBuf::from(custom);
-        if custom.is_file() {
-            return Some(custom);
+/// Find a program in the original system PATH.
+fn find_in_system_path(name: &str) -> Option<PathBuf> {
+    let executable = exe(name);
+    let path = std::env::var_os("PATH")?;
+
+    std::env::split_paths(&path)
+        .map(|directory| directory.join(&executable))
+        .find(|candidate| is_executable(candidate))
+}
+
+/// Find a program installed beside the application.
+fn find_in_tools_dir(tools_dir: &Path, name: &str) -> Option<PathBuf> {
+    let candidate = tools_dir.join(exe(name));
+    is_executable(&candidate).then_some(candidate)
+}
+
+/// Parse a version such as "deno 2.3.1 (stable, release, ...)".
+fn parse_version(text: &str) -> Option<(u32, u32, u32)> {
+    for token in text.split_whitespace() {
+        let candidate = token.trim_start_matches(|c: char| !c.is_ascii_digit());
+        let mut parts = candidate.split('.');
+
+        let Some(major_text) = parts.next() else {
+            continue;
+        };
+        let Some(minor_text) = parts.next() else {
+            continue;
+        };
+        let Some(patch_text) = parts.next() else {
+            continue;
+        };
+
+        let patch_digits: String = patch_text
+            .chars()
+            .take_while(|c| c.is_ascii_digit())
+            .collect();
+
+        if let (Ok(major), Ok(minor), Ok(patch)) = (
+            major_text.parse::<u32>(),
+            minor_text.parse::<u32>(),
+            patch_digits.parse::<u32>(),
+        ) {
+            return Some((major, minor, patch));
         }
     }
-    let local = tools_dir.join(exe("yt-dlp"));
-    local.is_file().then_some(local)
+    None
 }
 
-fn find_tool(tools_dir: &Path, name: &str) -> Option<PathBuf> {
-    if name == "yt-dlp" {
-        find_ytdlp(tools_dir)
-    } else {
-        find(tools_dir, name)
+async fn checked_output(path: &Path, args: &[&str]) -> Result<std::process::Output, Error> {
+    let run = tokio::process::Command::new(path)
+        .args(args)
+        .kill_on_drop(true)
+        .output();
+    let output = tokio::time::timeout(Duration::from_secs(60), run)
+        .await
+        .map_err(|_| format!("{} did not respond in time", path.display()))??;
+    if !output.status.success() {
+        return Err(format!("{} exited with {}", path.display(), output.status).into());
     }
+    Ok(output)
 }
 
-/// Makes sure yt-dlp, ffmpeg and deno are available, downloading what is missing.
-pub async fn ensure_tools(dir: &Path) -> Result<(), Error> {
+/// Verify that a tool works and supports the features this project needs.
+async fn verify(path: &Path, name: &str) -> Result<(), Error> {
+    match name {
+        "yt-dlp" => {
+            let version = checked_output(path, &["--version"]).await?;
+            let version_text = String::from_utf8_lossy(&version.stdout);
+            if version_text.trim().is_empty() {
+                return Err("yt-dlp returned an empty version".into());
+            }
+
+            // The YouTube extractor needs yt-dlp's JavaScript runtime support.
+            let help = checked_output(path, &["--help"]).await?;
+            let help_text = format!(
+                "{}\n{}",
+                String::from_utf8_lossy(&help.stdout),
+                String::from_utf8_lossy(&help.stderr),
+            );
+            if !help_text.contains("--js-runtimes") {
+                return Err("yt-dlp is too old: --js-runtimes support is missing".into());
+            }
+        }
+        "deno" => {
+            let output = checked_output(path, &["--version"]).await?;
+            let version_text = format!(
+                "{}\n{}",
+                String::from_utf8_lossy(&output.stdout),
+                String::from_utf8_lossy(&output.stderr),
+            );
+            let version =
+                parse_version(&version_text).ok_or("Could not determine the Deno version")?;
+            if version < (2, 3, 0) {
+                return Err(format!(
+                    "Deno 2.3.0 or newer is required; found {}.{}.{}",
+                    version.0, version.1, version.2
+                )
+                .into());
+            }
+        }
+        "ffmpeg" => {
+            checked_output(path, &["-version"]).await?;
+            let encoders = checked_output(path, &["-hide_banner", "-encoders"]).await?;
+            let encoder_text = format!(
+                "{}\n{}",
+                String::from_utf8_lossy(&encoders.stdout),
+                String::from_utf8_lossy(&encoders.stderr),
+            );
+            if !encoder_text.lines().any(|line| line.contains("pcm_f32le")) {
+                return Err("FFmpeg does not include the pcm_f32le encoder".into());
+            }
+
+            // On Linux the Steam virtual microphone is exposed through PipeWire's
+            // PulseAudio-compatible server, so the FFmpeg Pulse output is required.
+            #[cfg(target_os = "linux")]
+            {
+                let devices = checked_output(path, &["-hide_banner", "-devices"]).await?;
+                let device_text = format!(
+                    "{}\n{}",
+                    String::from_utf8_lossy(&devices.stdout),
+                    String::from_utf8_lossy(&devices.stderr),
+                );
+                if !device_text.lines().any(|line| line.contains("pulse")) {
+                    return Err(
+                        "FFmpeg has no PulseAudio output device (build with --enable-libpulse)"
+                            .into(),
+                    );
+                }
+            }
+        }
+        _ => return Err(format!("Unknown helper program: {name}").into()),
+    }
+
+    Ok(())
+}
+
+/// Build a PATH that makes the selected Deno discoverable to yt-dlp.
+fn runtime_path(deno: &Path) -> Result<OsString, Error> {
+    let mut directories: Vec<PathBuf> = Vec::new();
+    if let Some(parent) = deno.parent() {
+        directories.push(parent.to_path_buf());
+    }
+    if let Some(system_path) = std::env::var_os("PATH") {
+        for directory in std::env::split_paths(&system_path) {
+            if !directories.iter().any(|existing| existing == &directory) {
+                directories.push(directory);
+            }
+        }
+    }
+    Ok(std::env::join_paths(directories)?)
+}
+
+/// Prefer a compatible system tool; otherwise use the app-local copy.
+async fn select_existing_tool(tools_dir: &Path, name: &str) -> Option<PathBuf> {
+    if let Some(system_path) = find_in_system_path(name) {
+        match verify(&system_path, name).await {
+            Ok(()) => {
+                println!("Using system {name}: {}", system_path.display());
+                return Some(system_path);
+            }
+            Err(error) => println!("System {name} is present but incompatible: {error}"),
+        }
+    }
+
+    if let Some(local_path) = find_in_tools_dir(tools_dir, name) {
+        match verify(&local_path, name).await {
+            Ok(()) => {
+                println!("Using app-local {name}: {}", local_path.display());
+                return Some(local_path);
+            }
+            Err(error) => println!("App-local {name} is present but incompatible: {error}"),
+        }
+    }
+
+    None
+}
+
+/// Makes sure yt-dlp, FFmpeg and Deno are available, downloading only the
+/// missing or incompatible programs into the application's tools/ directory.
+pub async fn ensure_tools(dir: &Path, language: Language) -> Result<(), Error> {
     let tools_dir = dir.join("tools");
-    let missing: Vec<&str> = ["yt-dlp", "ffmpeg", "deno"]
-        .into_iter()
-        .filter(|name| find_tool(&tools_dir, name).is_none())
-        .collect();
+    std::fs::create_dir_all(&tools_dir)?;
+
+    let mut selected: Vec<(&'static str, PathBuf)> = Vec::new();
+    let mut missing: Vec<&'static str> = Vec::new();
+
+    for name in ["yt-dlp", "ffmpeg", "deno"] {
+        if let Some(path) = select_existing_tool(&tools_dir, name).await {
+            selected.push((name, path));
+        } else {
+            missing.push(name);
+        }
+    }
 
     if !missing.is_empty() {
-        println!("The bot needs these programs and could not find them:\n");
+        println!(
+            "{}\n",
+            language.text(
+                "These tools are missing or incompatible:",
+                "Bu araçlar eksik veya uyumsuz:"
+            )
+        );
+
         for name in &missing {
-            let (what, who) = about_tool(name);
+            let (what, who) = about_tool(name, language);
             println!("  {name}: {what}");
-            println!("    Made by: {who}");
+            println!("    {}: {who}", language.text("Made by", "Geliştirici"));
             match download_for(name) {
-                Some(download) => println!("    Download: {}", download.url),
-                None => println!("    No download is available for this system. Install it yourself."),
+                Some(download) => println!(
+                    "    {}: {}",
+                    language.text("Download", "İndirme"),
+                    download.url
+                ),
+                None => {
+                    println!("    {}", language.text(
+                    "No automatic download is available for this system. Install it yourself.",
+                    "Bu sistem için otomatik indirme yok. Kendin kurmalısın."
+                ))
+                }
             }
             println!();
         }
-        println!("These downloads come only from GitHub, and the license of each is in THIRD_PARTY_LICENSES.md.");
-        println!("It goes into {} (about 150 MB to download, 300 MB on disk).", tools_dir.display());
-        let answer = ask("Download them now? [Y/n] ").unwrap_or_default();
-        if answer.to_lowercase().starts_with('n') {
+
+        println!("{}", language.text(
+            "Downloads come from the projects' official release pages or the listed FFmpeg community build. Licenses are in THIRD_PARTY_LICENSES.md.",
+            "İndirmeler projelerin resmî sürüm sayfalarından veya listelenen FFmpeg topluluk derlemesinden gelir. Lisanslar THIRD_PARTY_LICENSES.md dosyasındadır."
+        ));
+        println!(
+            "{} {}",
+            language.text("Download location:", "İndirme konumu:"),
+            tools_dir.display()
+        );
+
+        let answer = ask(language.text(
+            "Download only the missing or incompatible tools now? [Y/n] ",
+            "Yalnızca eksik veya uyumsuz araçlar şimdi indirilsin mi? [E/h] ",
+        ))
+        .unwrap_or_default();
+        if answer.to_lowercase().starts_with('n') || answer.to_lowercase().starts_with('h') {
             return Err(format!(
-                "Cannot run without: {}. Install them so they are on PATH, or start again and answer Y.",
-                missing.join(", ")
-            )
-            .into());
+                "{} {}. {}",
+                language.text("Cannot run without:", "Bunlar olmadan çalışamaz:"),
+                missing.join(", "),
+                language.text(
+                    "Place compatible copies in the app's tools/ folder, or restart and approve the download.",
+                    "Uyumlu dosyaları uygulamanın tools/ klasörüne koy veya yeniden başlatıp indirmeyi onayla."
+                )
+            ).into());
         }
-        std::fs::create_dir_all(&tools_dir)?;
+
         let client = reqwest::Client::builder()
             .user_agent("mercan-music-bot")
             .connect_timeout(Duration::from_secs(20))
             .build()?;
+
         for name in &missing {
-            install(&client, &tools_dir, name).await?;
+            install(&client, &tools_dir, name, language).await?;
+            let path = find_in_tools_dir(&tools_dir, name)
+                .ok_or_else(|| format!("{name} was not found after installation"))?;
+            verify(&path, name).await?;
+            selected.push((*name, path));
         }
         println!();
     }
 
-    let ytdlp = find_ytdlp(&tools_dir).ok_or("yt-dlp is missing")?;
-    let ffmpeg = find(&tools_dir, "ffmpeg").ok_or("ffmpeg is missing")?;
-    let old_path = std::env::var_os("PATH").unwrap_or_default();
-    let path = std::env::join_paths(std::iter::once(tools_dir.clone()).chain(std::env::split_paths(&old_path)))?;
-    let ytdlp_managed = ytdlp.starts_with(&tools_dir) && std::env::var_os("MUSICBOT_YTDLP").is_none();
+    let selected_path = |name: &str| {
+        selected
+            .iter()
+            .find(|(tool_name, _)| *tool_name == name)
+            .map(|(_, path)| path.clone())
+    };
 
-    let cookies = Some(dir.join("cookies.txt")).filter(|p| p.is_file());
+    let ytdlp = selected_path("yt-dlp").ok_or("yt-dlp is missing")?;
+    let ffmpeg = selected_path("ffmpeg").ok_or("ffmpeg is missing")?;
+    let deno = selected_path("deno").ok_or("Deno is missing")?;
+    let path = runtime_path(&deno)?;
+    let ytdlp_managed = ytdlp.starts_with(&tools_dir);
+
+    let cookies = Some(dir.join("cookies.txt")).filter(|path| path.is_file());
     if cookies.is_some() {
-        println!("Using cookies.txt for YouTube sign-in.");
+        println!(
+            "{}",
+            language.text(
+                "Using cookies.txt for YouTube sign-in.",
+                "YouTube oturumu için cookies.txt kullanılıyor."
+            )
+        );
     }
-    let _ = TOOLS.set(Tools { ytdlp, ffmpeg, path, ytdlp_managed, cookies });
+
+    let _ = TOOLS.set(Tools {
+        ytdlp,
+        ffmpeg,
+        deno,
+        path,
+        ytdlp_managed,
+        cookies,
+    });
+
     if ytdlp_managed {
-        println!("Checking for yt-dlp updates...");
+        println!(
+            "{}",
+            language.text(
+                "Checking for yt-dlp updates...",
+                "yt-dlp güncellemeleri kontrol ediliyor..."
+            )
+        );
         update_ytdlp().await;
     }
+
     Ok(())
 }
 
@@ -359,7 +663,12 @@ pub async fn update_ytdlp() {
     }
 }
 
-async fn install(client: &reqwest::Client, tools_dir: &Path, name: &str) -> Result<(), Error> {
+async fn install(
+    client: &reqwest::Client,
+    tools_dir: &Path,
+    name: &str,
+    language: Language,
+) -> Result<(), Error> {
     let spec = download_for(name).ok_or_else(|| {
         format!("There is no automatic download of {name} for {OS}/{ARCH}. Install it yourself so it is on PATH.")
     })?;
@@ -367,16 +676,23 @@ async fn install(client: &reqwest::Client, tools_dir: &Path, name: &str) -> Resu
     let part = tools_dir.join(format!("{name}.download"));
 
     let result = async {
-        fetch(client, &spec.url, &part, name)
+        fetch(client, &spec.url, &part, name, language)
             .await
-            .map_err(|e| format!("Downloading {name} failed: {e}"))?;
+            .map_err(|e| match language {
+                Language::English => format!("Downloading {name} failed: {e}"),
+                Language::Turkish => format!("{name} indirilirken hata oluştu: {e}"),
+            })?;
         let (from, to, inner, pack) = (part.clone(), target.clone(), spec.inner.clone(), spec.pack);
         tokio::task::spawn_blocking(move || unpack(&from, &to, pack, &inner))
             .await?
-            .map_err(|e| format!("Unpacking {name} failed: {e}"))?;
-        verify(&target, name)
-            .await
-            .map_err(|e| format!("{name} was downloaded but does not run: {e}"))?;
+            .map_err(|e| match language {
+                Language::English => format!("Unpacking {name} failed: {e}"),
+                Language::Turkish => format!("{name} arşivi açılırken hata oluştu: {e}"),
+            })?;
+        verify(&target, name).await.map_err(|e| match language {
+            Language::English => format!("{name} was downloaded but does not run: {e}"),
+            Language::Turkish => format!("{name} indirildi ancak çalışmıyor: {e}"),
+        })?;
         Ok::<(), Error>(())
     }
     .await;
@@ -386,7 +702,7 @@ async fn install(client: &reqwest::Client, tools_dir: &Path, name: &str) -> Resu
         let _ = std::fs::remove_file(&target);
     }
     result?;
-    println!("  {name} is ready.");
+    println!("  {name} {}", language.text("is ready.", "hazır."));
     Ok(())
 }
 
@@ -404,7 +720,13 @@ fn describe(error: &dyn std::error::Error) -> String {
     text
 }
 
-async fn fetch(client: &reqwest::Client, url: &str, dest: &Path, label: &str) -> Result<(), Error> {
+async fn fetch(
+    client: &reqwest::Client,
+    url: &str,
+    dest: &Path,
+    label: &str,
+    language: Language,
+) -> Result<(), Error> {
     let mut response = client
         .get(url)
         .send()
@@ -433,14 +755,26 @@ async fn fetch(client: &reqwest::Client, url: &str, dest: &Path, label: &str) ->
             shown = step;
             let size = done / 1_000_000;
             match total {
-                Some(total) => print!("\r  Downloading {label}: {:>3}% ({size} MB)", done * 100 / total),
-                None => print!("\r  Downloading {label}: {size} MB"),
+                Some(total) => print!(
+                    "\r  {} {label}: {:>3}% ({size} MB)",
+                    language.text("Downloading", "İndiriliyor"),
+                    done * 100 / total
+                ),
+                None => print!(
+                    "\r  {} {label}: {size} MB",
+                    language.text("Downloading", "İndiriliyor")
+                ),
             }
             let _ = io::stdout().flush();
         }
     }
     file.flush()?;
-    println!("\r  Downloading {label}: done ({} MB)        ", done / 1_000_000);
+    println!(
+        "\r  {} {label}: {} ({} MB)        ",
+        language.text("Downloading", "İndiriliyor"),
+        language.text("done", "tamamlandı"),
+        done / 1_000_000
+    );
     Ok(())
 }
 
@@ -476,6 +810,9 @@ fn unpack(archive: &Path, target: &Path, pack: Pack, inner: &str) -> Result<(), 
             Pack::TarXz => untar_xz(archive, &temp, inner)?,
         }
         make_executable(&temp)?;
+        if target.exists() {
+            std::fs::remove_file(target)?;
+        }
         std::fs::rename(&temp, target)?;
         Ok(())
     })();
@@ -517,20 +854,6 @@ fn make_executable(_: &Path) -> Result<(), Error> {
     Ok(())
 }
 
-/// Runs `<tool> --version` to make sure the download is a working program.
-async fn verify(path: &Path, name: &str) -> Result<(), Error> {
-    let flag = if name == "ffmpeg" { "-version" } else { "--version" };
-    let run = tokio::process::Command::new(path).arg(flag).kill_on_drop(true).output();
-    let out = tokio::time::timeout(Duration::from_secs(60), run)
-        .await
-        .map_err(|_| "it did not start in time")??;
-    if out.status.success() {
-        Ok(())
-    } else {
-        Err(format!("it exited with {}", out.status).into())
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::clean_token;
@@ -539,13 +862,26 @@ mod tests {
     fn accepts_pasted_tokens() {
         let token = "MTIzNDU2Nzg5MDEyMzQ1Njc4.GaBcDe.abc-DEF_123xyzabc-DEF_123";
         assert_eq!(clean_token(token).as_deref(), Some(token));
-        assert_eq!(clean_token(&format!("  \"{token}\"  ")).as_deref(), Some(token));
+        assert_eq!(
+            clean_token(&format!("  \"{token}\"  ")).as_deref(),
+            Some(token)
+        );
         assert_eq!(clean_token(&format!("Bot {token}")).as_deref(), Some(token));
     }
 
     #[test]
     fn rejects_other_text() {
-        for bad in ["", "hello", "a.b", "a..c", "a.b.c.d", "not.a.token", "a b.c.d", "DISCORD_TOKEN=a.b.c", "a.b.c$"] {
+        for bad in [
+            "",
+            "hello",
+            "a.b",
+            "a..c",
+            "a.b.c.d",
+            "not.a.token",
+            "a b.c.d",
+            "DISCORD_TOKEN=a.b.c",
+            "a.b.c$",
+        ] {
             assert_eq!(clean_token(bad), None, "{bad}");
         }
     }
@@ -561,7 +897,10 @@ mod unpack_tests {
     const PROGRAM: &[u8] = b"#!/bin/sh\necho hello\n";
 
     fn temp_dir(name: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("mercan-music-bot-test-{name}-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!(
+            "mercan-music-bot-test-{name}-{}",
+            std::process::id()
+        ));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         dir
@@ -569,11 +908,17 @@ mod unpack_tests {
 
     fn check(dir: &std::path::Path, target: &std::path::Path) {
         assert_eq!(std::fs::read(target).unwrap(), PROGRAM);
-        assert!(!target.with_extension("tmp").exists(), "temporary file left behind");
+        assert!(
+            !target.with_extension("tmp").exists(),
+            "temporary file left behind"
+        );
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
-            assert_eq!(std::fs::metadata(target).unwrap().permissions().mode() & 0o111, 0o111);
+            assert_eq!(
+                std::fs::metadata(target).unwrap().permissions().mode() & 0o111,
+                0o111
+            );
         }
         let _ = std::fs::remove_dir_all(dir);
     }
@@ -591,7 +936,10 @@ mod unpack_tests {
     fn gz_download() {
         let dir = temp_dir("gz");
         let (archive, target) = (dir.join("a.download"), dir.join("tool"));
-        let mut gz = flate2::write::GzEncoder::new(File::create(&archive).unwrap(), flate2::Compression::fast());
+        let mut gz = flate2::write::GzEncoder::new(
+            File::create(&archive).unwrap(),
+            flate2::Compression::fast(),
+        );
         gz.write_all(PROGRAM).unwrap();
         gz.finish().unwrap();
         unpack(&archive, &target, Pack::Gz, "").unwrap();
@@ -604,7 +952,11 @@ mod unpack_tests {
         let (archive, target) = (dir.join("a.download"), dir.join("tool"));
         let mut zip = zip::ZipWriter::new(File::create(&archive).unwrap());
         let options = zip::write::SimpleFileOptions::default();
-        for (name, data) in [("pkg/bin/ffprobe", &b"other"[..]), ("pkg/LICENSE.txt", b"text"), ("pkg/bin/tool", PROGRAM)] {
+        for (name, data) in [
+            ("pkg/bin/ffprobe", &b"other"[..]),
+            ("pkg/LICENSE.txt", b"text"),
+            ("pkg/bin/tool", PROGRAM),
+        ] {
             zip.start_file(name, options).unwrap();
             zip.write_all(data).unwrap();
         }
@@ -618,7 +970,8 @@ mod unpack_tests {
         let dir = temp_dir("zip-missing");
         let (archive, target) = (dir.join("a.download"), dir.join("tool"));
         let mut zip = zip::ZipWriter::new(File::create(&archive).unwrap());
-        zip.start_file("pkg/other", zip::write::SimpleFileOptions::default()).unwrap();
+        zip.start_file("pkg/other", zip::write::SimpleFileOptions::default())
+            .unwrap();
         zip.finish().unwrap();
         assert!(unpack(&archive, &target, Pack::Zip, "tool").is_err());
         assert!(!target.exists() && !target.with_extension("tmp").exists());
@@ -632,7 +985,10 @@ mod unpack_tests {
         let (archive, target) = (dir.join("a.download"), dir.join("tool"));
         let xz = liblzma::write::XzEncoder::new(File::create(&archive).unwrap(), 1);
         let mut tar = tar::Builder::new(xz);
-        for (name, data) in [("pkg/bin/ffprobe", &b"other"[..]), ("pkg/bin/tool", PROGRAM)] {
+        for (name, data) in [
+            ("pkg/bin/ffprobe", &b"other"[..]),
+            ("pkg/bin/tool", PROGRAM),
+        ] {
             let mut header = tar::Header::new_gnu();
             header.set_size(data.len() as u64);
             header.set_mode(0o644);

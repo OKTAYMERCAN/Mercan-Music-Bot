@@ -9,14 +9,15 @@ poise = "0.7.1"
 songbird = "0.6.1"
 # Needed to read the WAV audio coming from ffmpeg
 symphonia = { version = "0.5", default-features = false, features = ["wav", "pcm"] }
-tokio = { version = "1", features = ["macros", "rt-multi-thread", "process", "sync", "time"] }
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "process", "sync", "time", "signal"] }
+futures-util = "0.3"
+tokio-tungstenite = { version = "0.26.2", default-features = false, features = ["connect"] }
 serde_json = "1"
 dotenvy = "0.15"
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 # First-run setup: downloading and unpacking yt-dlp, ffmpeg and deno
-reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "rustls-tls-native-roots"] }
-which = "8"
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls", "rustls-tls-native-roots"] }
 zip = { version = "9", default-features = false, features = ["deflate-flate2"] }
 flate2 = "1"
 
