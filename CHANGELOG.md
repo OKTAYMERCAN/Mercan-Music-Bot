@@ -17,8 +17,8 @@ Mercan Music Bot now supports both Discord music playback and a Linux-only Steam
 - Improved setup prompts, command responses and permission-related messages.
 - Added clearer Steam audio setup checks and reporting for the local 48 kHz stereo audio output.
 - Kept Steam browser data in a dedicated application profile and use only the official Chromium executable bundled in the application's `chromium/` directory.
-- Added automated cross-platform build jobs for Linux, Windows, Apple Silicon macOS and Intel macOS.
-- Added a release safeguard that prevents publication unless all four platform packages are present and all platform build jobs succeed.
+- Added automated release builds for Linux x86_64, Windows x86_64 and Apple Silicon macOS.
+- Added a release safeguard that prevents publication unless all three platform packages are present and all build jobs succeed.
 
 ### Fixes
 - Improved validation and selection of helper programs before they are used.
@@ -32,12 +32,11 @@ Mercan Music Bot now supports both Discord music playback and a Linux-only Steam
 - `mercan-music-bot-linux-x86_64.tar.gz`: Linux 64-bit
 - `mercan-music-bot-windows-x86_64.zip`: Windows 64-bit
 - `mercan-music-bot-macos-arm64.tar.gz`: macOS on Apple Silicon
-- `mercan-music-bot-macos-x86_64.tar.gz`: macOS on Intel
 
 ### Notes
 - Steam mode is **Linux-only and beta** in this release. Discord mode remains the cross-platform mode.
 - Steam sign-in is completed manually in the bundled Chromium browser. The application does not ask for or store the Steam password.
 - Steam audio uses PipeWire/PulseAudio and a dedicated virtual microphone. It does not capture the physical microphone.
-- The Windows and macOS packages are cross-compiled by GitHub Actions. Successful compilation does not by itself mean that those builds have been manually tested on physical Windows or macOS systems.
-- macOS Intel is compiled and packaged; the current workflow skips its test step.
+- Windows and macOS packages are compiled by GitHub Actions. Successful compilation does not by itself mean that those builds have been manually tested on physical Windows or macOS systems.
+- macOS Intel is not included as a prebuilt release package. Users who need it can build the application from source.
 - Every release includes a `SHA256SUMS.txt` file and the SHA-256 checksum list below. Verify the checksum before running a downloaded package.
