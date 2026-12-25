@@ -66,7 +66,7 @@ jobs:
           if-no-files-found: ignore
 
   release:
-    # Publish only after every platform build succeeds.
+    # Publish v0.2.0 only after all three supported platform builds succeed.
     if: needs.build.result == 'success' && github.event_name == 'push' && (startsWith(github.ref, 'refs/tags/v') || contains(github.event.head_commit.message, '[release]'))
     needs: build
     runs-on: ubuntu-latest
